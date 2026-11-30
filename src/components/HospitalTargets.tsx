@@ -4,9 +4,10 @@ import { useAuth } from '../contexts/AuthContext';
 import { getActiveCity, supabase } from '../lib/supabase';
 
 type Hospital = { id: number; ad: string; aktif: boolean };
+type MonthlyTarget = { hastane_id: number; hedef: number };
+type MonthlyActual = { hastane_id: number; gerceklesen: number };
 type TargetStatus = {
   hastane_id: number;
-  donem: string;
   hedef: number;
   gerceklesen: number;
   kalan: number;
@@ -44,38 +45,60 @@ export default function HospitalTargets() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
+  const fetchMonth = useCallback(async () => {
+    if (getActiveCity() !== 'ankara') {
+      throw new Error('Hastane Hedefleri şu anda yalnızca Ankara veritabanında yapılandırıldı.');
+    }
+
+    const period = `${month}-01`;
+    const [hospitalResult, targetResult, actualResult] = await Promise.all([
+      supabase.from('hastaneler').select('id,ad,aktif').eq('aktif', true).order('ad'),
+      supabase.from('hastane_hedefleri').select('hastane_id,hedef').eq('donem', period),
+      supabase.from('v_hastane_aylik_gerceklesmeler')
+        .select('hastane_id,gerceklesen').eq('donem', period),
+    ]);
+
+    if (hospitalResult.error) throw hospitalResult.error;
+    if (targetResult.error) throw targetResult.error;
+    if (actualResult.error) throw actualResult.error;
+
+    const hs = (hospitalResult.data ?? []) as Hospital[];
+    const targetById = new Map(((targetResult.data ?? []) as MonthlyTarget[])
+      .map(row => [row.hastane_id, row.hedef]));
+    const actualById = new Map(((actualResult.data ?? []) as MonthlyActual[])
+      .map(row => [row.hastane_id, row.gerceklesen]));
+
+    const nextStatuses: TargetStatus[] = hs.map(hospital => {
+      const target = targetById.get(hospital.id) ?? 0;
+      const actual = actualById.get(hospital.id) ?? 0;
+      return {
+        hastane_id: hospital.id,
+        hedef: target,
+        gerceklesen: actual,
+        kalan: Math.max(target - actual, 0),
+        gerceklesme_yuzdesi: target > 0 ? Math.round((actual / target) * 1000) / 10 : null,
+      };
+    });
+
+    setHospitals(hs);
+    setStatuses(nextStatuses);
+    setDrafts(Object.fromEntries(nextStatuses.map(row => [row.hastane_id, String(row.hedef)])));
+  }, [month]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     setMessage('');
     try {
-      if (getActiveCity() !== 'ankara') {
-        setHospitals([]);
-        setStatuses([]);
-        setError('Hastane Hedefleri şu anda yalnızca Ankara veritabanında yapılandırıldı.');
-        return;
-      }
-      const [{ data: hospitalData, error: hospitalError }, { data: statusData, error: statusError }] =
-        await Promise.all([
-          supabase.from('hastaneler').select('id,ad,aktif').eq('aktif', true).order('ad'),
-          supabase.from('v_hastane_hedef_durumu')
-            .select('hastane_id,donem,hedef,gerceklesen,kalan,gerceklesme_yuzdesi')
-            .eq('donem', `${month}-01`),
-        ]);
-      if (hospitalError) throw hospitalError;
-      if (statusError) throw statusError;
-      const hs = (hospitalData ?? []) as Hospital[];
-      const ss = (statusData ?? []) as TargetStatus[];
-      setHospitals(hs);
-      setStatuses(ss);
-      const byId = new Map(ss.map(row => [row.hastane_id, row]));
-      setDrafts(Object.fromEntries(hs.map(h => [h.id, String(byId.get(h.id)?.hedef ?? 0)])));
+      await fetchMonth();
     } catch (cause) {
+      setHospitals([]);
+      setStatuses([]);
       setError(errorMessage(cause, 'Hastane hedefleri yüklenemedi.'));
     } finally {
       setLoading(false);
     }
-  }, [month]);
+  }, [fetchMonth]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -84,8 +107,9 @@ export default function HospitalTargets() {
     const row = statusById.get(hospital.id);
     sum.target += row?.hedef ?? 0;
     sum.actual += row?.gerceklesen ?? 0;
+    sum.remaining += row?.kalan ?? 0;
     return sum;
-  }, { target: 0, actual: 0 }), [hospitals, statusById]);
+  }, { target: 0, actual: 0, remaining: 0 }), [hospitals, statusById]);
 
   async function saveTarget(hospital: Hospital, requestedValue?: number) {
     if (!admin || savingId !== null || loading || getActiveCity() !== 'ankara') return;
@@ -95,11 +119,13 @@ export default function HospitalTargets() {
       setError('Hedef 0 veya daha büyük bir tam sayı olmalı.');
       return;
     }
+
     const previous = statusById.get(hospital.id)?.hedef ?? 0;
     if (requestedValue === 0 && previous > 0 &&
-        !window.confirm(`${hospital.ad} için ${monthLabel(month)} hedefi sıfırlansın mı? Vaka kayıtları silinmez.`)) {
+      !window.confirm(`${hospital.ad} için ${monthLabel(month)} hedefi sıfırlansın mı? Vaka kayıtları silinmez.`)) {
       return;
     }
+
     setSavingId(hospital.id);
     setError('');
     setMessage('');
@@ -109,20 +135,12 @@ export default function HospitalTargets() {
         { onConflict: 'hastane_id,donem' },
       );
       if (saveError) throw saveError;
-      const { data, error: reloadError } = await supabase
-        .from('v_hastane_hedef_durumu')
-        .select('hastane_id,donem,hedef,gerceklesen,kalan,gerceklesme_yuzdesi')
-        .eq('donem', `${month}-01`);
-      if (reloadError) throw reloadError;
-      const updated = (data ?? []) as TargetStatus[];
-      setStatuses(updated);
-      const byId = new Map(updated.map(row => [row.hastane_id, row]));
-      setDrafts(old => ({ ...old, [hospital.id]: String(byId.get(hospital.id)?.hedef ?? value) }));
+      await fetchMonth();
       setMessage(value === 0
         ? `${hospital.ad} için ${monthLabel(month)} hedefi sıfırlandı.`
         : `${hospital.ad} için ${monthLabel(month)} hedefi kaydedildi.`);
     } catch (cause) {
-      setError(errorMessage(cause, 'Hedef kaydedilemedi.'));
+      setError(errorMessage(cause, 'Hedef kaydedilemedi veya güncel veriler yüklenemedi.'));
     } finally {
       setSavingId(null);
     }
@@ -140,7 +158,8 @@ export default function HospitalTargets() {
         <div className="flex items-center gap-2">
           <CalendarDays className="h-4 w-4 text-slate-400" />
           <label htmlFor="target-month" className="sr-only">Hedef ayı</label>
-          <input id="target-month" type="month" value={month} onChange={e => setMonth(e.target.value)}
+          <input id="target-month" type="month" value={month} disabled={savingId !== null}
+            onChange={e => setMonth(e.target.value)}
             className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
           <button type="button" onClick={() => void load()} disabled={loading || savingId !== null} aria-label="Yenile"
             className="rounded-lg border border-slate-700 p-2 text-slate-300 hover:bg-slate-800 disabled:opacity-50">
@@ -154,7 +173,7 @@ export default function HospitalTargets() {
           ['Hastane', hospitals.length],
           ['Toplam hedef', totals.target],
           ['Gerçekleşen', totals.actual],
-          ['Kalan', Math.max(totals.target - totals.actual, 0)],
+          ['Kalan', totals.remaining],
         ].map(([label, value]) => (
           <div key={label} className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
             <p className="text-xs text-slate-400">{label}</p>
@@ -173,8 +192,8 @@ export default function HospitalTargets() {
           const row = statusById.get(hospital.id);
           const target = row?.hedef ?? 0;
           const actual = row?.gerceklesen ?? 0;
-          const remaining = Math.max(target - actual, 0);
-          const percent = target > 0 ? (row?.gerceklesme_yuzdesi ?? 0) : null;
+          const remaining = row?.kalan ?? 0;
+          const percent = row?.gerceklesme_yuzdesi ?? null;
           const draft = drafts[hospital.id] ?? '0';
           const validDraft = draft.trim() !== '' && Number.isSafeInteger(Number(draft)) && Number(draft) >= 0;
           const changed = validDraft && Number(draft) !== target;
