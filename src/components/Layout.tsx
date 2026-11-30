@@ -52,6 +52,7 @@ import {
   Shuffle,
 
   Sun,
+  Target,
 
   Users,
 
@@ -134,6 +135,7 @@ const menuSections = [
       { to: '/add', label: 'Yeni Vaka', icon: PlusCircle },
 
       { to: '/list', label: 'Vakalar', icon: List },
+      { to: '/hospital-targets', label: 'Hastane Hedefleri', icon: Target },
 
     ],
 
@@ -202,6 +204,7 @@ function getPageTitle(pathname: string) {
 
   if (pathname.startsWith('/archive')) return 'Arşiv';
 
+  if (pathname.startsWith('/hospital-targets')) return 'Hastane Hedefleri';
   if (pathname.startsWith('/users')) return 'Kullanıcı Yönetimi';
 
   if (pathname.startsWith('/export')) return 'Excel Aktar';

@@ -1,3 +1,4 @@
+
 import { canViewWarehouse, canWriteCases } from './lib/permissions';
 import {
   lazy,
@@ -52,6 +53,11 @@ const Users = lazy(
   () => import('./components/Users')
 );
 
+// YENİ: Hastane Hedefleri
+const HospitalTargets = lazy(
+  () => import('./components/HospitalTargets')
+);
+
 function PageLoading() {
   return (
     <div className="flex min-h-48 items-center justify-center text-sm text-slate-400">
@@ -82,17 +88,28 @@ function Protected({
   return <>{children}</>;
 }
 
-function PermissionGuard({ children, warehouse = false }: {
+function PermissionGuard({
+  children,
+  warehouse = false,
+}: {
   children: React.ReactNode;
   warehouse?: boolean;
 }) {
   const { user, profile, loading } = useAuth();
+
   if (loading) return <PageLoading />;
-  if (!user || profile?.id !== user.id) return <Navigate to="/" replace />;
+
+  if (!user || profile?.id !== user.id) {
+    return <Navigate to="/" replace />;
+  }
+
   const allowed = warehouse
     ? canViewWarehouse(profile.role)
     : canWriteCases(profile.role);
-  return allowed ? <>{children}</> : <Navigate to="/" replace />;
+
+  return allowed
+    ? <>{children}</>
+    : <Navigate to="/" replace />;
 }
 
 function AppRoutes() {
@@ -144,9 +161,7 @@ function AppRoutes() {
     isPasswordRecovery &&
     window.location.pathname !== '/reset-password'
   ) {
-    return (
-      <Navigate to="/reset-password" replace />
-    );
+    return <Navigate to="/reset-password" replace />;
   }
 
   return (
@@ -169,10 +184,32 @@ function AppRoutes() {
         >
           <Route index element={<Dashboard />} />
 
-          <Route path="add" element={<PermissionGuard><AddCase /></PermissionGuard>} />
-          <Route path="edit/:id" element={<PermissionGuard><AddCase /></PermissionGuard>} />
+          <Route
+            path="add"
+            element={
+              <PermissionGuard>
+                <AddCase />
+              </PermissionGuard>
+            }
+          />
 
-          <Route path="foc/:vakaId" element={<PermissionGuard><FocCase /></PermissionGuard>} />
+          <Route
+            path="edit/:id"
+            element={
+              <PermissionGuard>
+                <AddCase />
+              </PermissionGuard>
+            }
+          />
+
+          <Route
+            path="foc/:vakaId"
+            element={
+              <PermissionGuard>
+                <FocCase />
+              </PermissionGuard>
+            }
+          />
 
           <Route path="list" element={<List />} />
           <Route path="view/:id" element={<ViewCase />} />
@@ -196,7 +233,11 @@ function AppRoutes() {
 
           <Route
             path="main-warehouse"
-            element={<PermissionGuard warehouse><MainWarehouse /></PermissionGuard>}
+            element={
+              <PermissionGuard warehouse>
+                <MainWarehouse />
+              </PermissionGuard>
+            }
           />
 
           <Route
@@ -206,10 +247,20 @@ function AppRoutes() {
 
           <Route
             path="competitor-cases"
-            element={<PermissionGuard><CompetitorCases /></PermissionGuard>}
+            element={
+              <PermissionGuard>
+                <CompetitorCases />
+              </PermissionGuard>
+            }
           />
 
           <Route path="users" element={<Users />} />
+
+          {/* YENİ: Hastane Hedefleri */}
+          <Route
+            path="hospital-targets"
+            element={<HospitalTargets />}
+          />
         </Route>
 
         <Route
