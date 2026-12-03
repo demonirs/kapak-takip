@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, RefreshCw, RotateCcw, Save, Target } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getActiveCity, supabase } from '../lib/supabase';
 
 type Hospital = { id: number; ad: string; aktif: boolean };
-type MonthlyTarget = { hastane_id: number; hedef: number };
+type SixMonthTarget = { hastane_id: number; hedef: number };
 type MonthlyActual = { hastane_id: number; gerceklesen: number };
 type TargetStatus = {
   hastane_id: number;
@@ -14,16 +14,24 @@ type TargetStatus = {
   gerceklesme_yuzdesi: number | null;
 };
 
-function currentMonth(): string {
+function currentPeriod(): string {
   const now = new Date();
-  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 7);
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
+  return `${month >= 12 ? year : month < 6 ? year - 1 : year}-${month >= 6 && month < 12 ? '06' : '12'}-01`;
 }
 
-function monthLabel(value: string): string {
-  return new Date(`${value}-01T12:00:00`).toLocaleDateString('tr-TR', {
-    month: 'long', year: 'numeric',
-  });
+function nextPeriod(start: string, offset: number): string {
+  const [year, month] = start.split('-').map(Number);
+  const date = new Date(year, month - 1 + offset * 6, 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`;
+}
+
+function periodLabel(start: string): string {
+  const [year, month] = start.split('-').map(Number);
+  return month === 12
+    ? `1 Aralık ${year} – 31 Mayıs ${year + 1}`
+    : `1 Haziran ${year} – 30 Kasım ${year}`;
 }
 
 function errorMessage(cause: unknown, fallback: string): string {
@@ -36,7 +44,7 @@ function errorMessage(cause: unknown, fallback: string): string {
 export default function HospitalTargets() {
   const { profile } = useAuth();
   const admin = profile?.role === 'admin';
-  const [month, setMonth] = useState(currentMonth);
+  const [period, setPeriod] = useState(currentPeriod);
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
   const [statuses, setStatuses] = useState<TargetStatus[]>([]);
   const [drafts, setDrafts] = useState<Record<number, string>>({});
@@ -44,18 +52,20 @@ export default function HospitalTargets() {
   const [savingId, setSavingId] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const requestId = useRef(0);
 
-  const fetchMonth = useCallback(async () => {
+  const fetchPeriod = useCallback(async (request: number) => {
     if (getActiveCity() !== 'ankara') {
       throw new Error('Hastane Hedefleri şu anda yalnızca Ankara veritabanında yapılandırıldı.');
     }
 
-    const period = `${month}-01`;
+    const endExclusive = nextPeriod(period, 1);
     const [hospitalResult, targetResult, actualResult] = await Promise.all([
       supabase.from('hastaneler').select('id,ad,aktif').eq('aktif', true).order('ad'),
-      supabase.from('hastane_hedefleri').select('hastane_id,hedef').eq('donem', period),
+      supabase.from('hastane_alti_aylik_hedefleri')
+        .select('hastane_id,hedef').eq('donem_baslangic', period),
       supabase.from('v_hastane_aylik_gerceklesmeler')
-        .select('hastane_id,gerceklesen').eq('donem', period),
+        .select('hastane_id,gerceklesen').gte('donem', period).lt('donem', endExclusive),
     ]);
 
     if (hospitalResult.error) throw hospitalResult.error;
@@ -63,10 +73,12 @@ export default function HospitalTargets() {
     if (actualResult.error) throw actualResult.error;
 
     const hs = (hospitalResult.data ?? []) as Hospital[];
-    const targetById = new Map(((targetResult.data ?? []) as MonthlyTarget[])
+    const targetById = new Map(((targetResult.data ?? []) as SixMonthTarget[])
       .map(row => [row.hastane_id, row.hedef]));
-    const actualById = new Map(((actualResult.data ?? []) as MonthlyActual[])
-      .map(row => [row.hastane_id, row.gerceklesen]));
+    const actualById = new Map<number, number>();
+    for (const row of (actualResult.data ?? []) as MonthlyActual[]) {
+      actualById.set(row.hastane_id, (actualById.get(row.hastane_id) ?? 0) + row.gerceklesen);
+    }
 
     const nextStatuses: TargetStatus[] = hs.map(hospital => {
       const target = targetById.get(hospital.id) ?? 0;
@@ -80,25 +92,28 @@ export default function HospitalTargets() {
       };
     });
 
+    if (request !== requestId.current) return;
     setHospitals(hs);
     setStatuses(nextStatuses);
     setDrafts(Object.fromEntries(nextStatuses.map(row => [row.hastane_id, String(row.hedef)])));
-  }, [month]);
+  }, [period]);
 
   const load = useCallback(async () => {
+    const request = ++requestId.current;
     setLoading(true);
     setError('');
     setMessage('');
     try {
-      await fetchMonth();
+      await fetchPeriod(request);
     } catch (cause) {
+      if (request !== requestId.current) return;
       setHospitals([]);
       setStatuses([]);
       setError(errorMessage(cause, 'Hastane hedefleri yüklenemedi.'));
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
-  }, [fetchMonth]);
+  }, [fetchPeriod]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -122,25 +137,30 @@ export default function HospitalTargets() {
 
     const previous = statusById.get(hospital.id)?.hedef ?? 0;
     if (requestedValue === 0 && previous > 0 &&
-      !window.confirm(`${hospital.ad} için ${monthLabel(month)} hedefi sıfırlansın mı? Vaka kayıtları silinmez.`)) {
+      !window.confirm(`${hospital.ad} için ${periodLabel(period)} hedefi sıfırlansın mı? Vaka kayıtları silinmez.`)) {
       return;
     }
 
+    const request = requestId.current;
     setSavingId(hospital.id);
     setError('');
     setMessage('');
     try {
-      const { error: saveError } = await supabase.from('hastane_hedefleri').upsert(
-        { hastane_id: hospital.id, donem: `${month}-01`, hedef: value },
-        { onConflict: 'hastane_id,donem' },
+      const { error: saveError } = await supabase.from('hastane_alti_aylik_hedefleri').upsert(
+        { hastane_id: hospital.id, donem_baslangic: period, hedef: value },
+        { onConflict: 'hastane_id,donem_baslangic' },
       );
       if (saveError) throw saveError;
-      await fetchMonth();
-      setMessage(value === 0
-        ? `${hospital.ad} için ${monthLabel(month)} hedefi sıfırlandı.`
-        : `${hospital.ad} için ${monthLabel(month)} hedefi kaydedildi.`);
+      await fetchPeriod(request);
+      if (request === requestId.current) {
+        setMessage(value === 0
+          ? `${hospital.ad} için ${periodLabel(period)} hedefi sıfırlandı.`
+          : `${hospital.ad} için ${periodLabel(period)} hedefi kaydedildi.`);
+      }
     } catch (cause) {
-      setError(errorMessage(cause, 'Hedef kaydedilemedi veya güncel veriler yüklenemedi.'));
+      if (request === requestId.current) {
+        setError(errorMessage(cause, 'Hedef kaydedilemedi veya güncel veriler yüklenemedi.'));
+      }
     } finally {
       setSavingId(null);
     }
@@ -153,14 +173,17 @@ export default function HospitalTargets() {
           <h1 className="flex items-center gap-2 text-xl font-bold sm:text-2xl">
             <Target className="h-6 w-6 text-cyan-400" /> Hastane Hedefleri
           </h1>
-          <p className="mt-1 text-sm text-slate-400">Aylık vaka hedefleri ve gerçekleşme durumu</p>
+          <p className="mt-1 text-sm text-slate-400">6 aylık vaka hedefleri ve gerçekleşme durumu</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <CalendarDays className="h-4 w-4 text-slate-400" />
-          <label htmlFor="target-month" className="sr-only">Hedef ayı</label>
-          <input id="target-month" type="month" value={month} disabled={savingId !== null}
-            onChange={e => setMonth(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+          <button type="button" onClick={() => setPeriod(old => nextPeriod(old, -1))}
+            disabled={savingId !== null} aria-label="Önceki 6 aylık dönem"
+            className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm hover:bg-slate-800 disabled:opacity-50">‹</button>
+          <span className="min-w-[220px] text-center text-sm font-medium" aria-live="polite">{periodLabel(period)}</span>
+          <button type="button" onClick={() => setPeriod(old => nextPeriod(old, 1))}
+            disabled={savingId !== null} aria-label="Sonraki 6 aylık dönem"
+            className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm hover:bg-slate-800 disabled:opacity-50">›</button>
           <button type="button" onClick={() => void load()} disabled={loading || savingId !== null} aria-label="Yenile"
             className="rounded-lg border border-slate-700 p-2 text-slate-300 hover:bg-slate-800 disabled:opacity-50">
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
@@ -184,7 +207,7 @@ export default function HospitalTargets() {
 
       {error && <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">{error}</div>}
       {message && <div role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-200">{message}</div>}
-      {admin && <p className="text-xs text-slate-400">Hedefleri yalnızca yönetici düzenleyebilir. Yanlış hedefi değiştirip Kaydet'e basabilir veya Hedefi sıfırla seçeneğini kullanabilirsin.</p>}
+      {admin && <p className="text-xs text-slate-400">Hedefleri yalnızca yönetici düzenleyebilir. Hedefi değiştirip Kaydet'e basabilir veya Hedefi sıfırla seçeneğini kullanabilirsin.</p>}
       {!admin && <p className="text-xs text-slate-400">Hedefler görüntüleme modunda. Düzenleme yetkisi yöneticidedir.</p>}
 
       <div className="grid gap-3 md:grid-cols-2">
