@@ -1175,3 +1175,13 @@ html.light-mode [class~="bg-slate-700/60"],
 html.light-mode [class~="bg-slate-700/70"] {
   background-color: var(--surface-soft) !important;
 }
+
+/* KAVIS PREMIUM MOTION V1 */
+.button-primary, .button-secondary, .button-base { transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease, transform 180ms cubic-bezier(.2,.8,.2,1); }
+.button-primary:not(:disabled):active, .button-secondary:not(:disabled):active, .button-base:not(:disabled):active { transform: scale(.975); }
+.button-primary:not(:disabled):hover { box-shadow: 0 5px 20px rgba(6,182,212,.16); }
+.surface, .surface-muted { transition: border-color 220ms ease, box-shadow 220ms ease, transform 220ms cubic-bezier(.2,.8,.2,1); }
+@media (hover: hover) and (pointer: fine) { .surface:hover, .surface-muted:hover { border-color: rgba(71,85,105,.85); box-shadow: 0 8px 24px rgba(0,0,0,.10); } }
+input:not([type=checkbox]):not([type=radio]), textarea, select { transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease; }
+input:not([type=checkbox]):not([type=radio]):focus-visible, textarea:focus-visible, select:focus-visible { box-shadow: 0 0 0 3px rgba(34,211,238,.12); }
+@media (prefers-reduced-motion: reduce) { .button-primary, .button-secondary, .button-base, .surface, .surface-muted, input, textarea, select { transition: none !important; } }

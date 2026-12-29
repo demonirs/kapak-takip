@@ -22,6 +22,7 @@ import { supabase } from './lib/supabase';
 import { NavigationProvider } from './contexts/NavigationContext';
 
 import Layout from './components/Layout';
+import NewYearCelebration from './components/NewYearCelebration';
 import Login from './components/Login';
 
 const Dashboard = lazy(
@@ -85,7 +86,12 @@ function Protected({
     return <Navigate to="/login" replace />;
   }
 
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      <NewYearCelebration />
+    </>
+  );
 }
 
 function PermissionGuard({
