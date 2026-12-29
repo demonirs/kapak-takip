@@ -1,0 +1,33 @@
+/* KAVIS Touch Feedback V5 — delegated native pointer events */
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled), a[href], [role="button"]:not([aria-disabled="true"]) {
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 170ms cubic-bezier(.18,.85,.25,1), filter 170ms ease, box-shadow 170ms ease;
+  }
+
+  button.kavis-touch-pressed:not(:disabled),
+  a.kavis-touch-pressed,
+  [role="button"].kavis-touch-pressed {
+    transform: scale(.955) !important;
+    filter: brightness(1.13) saturate(1.1) !important;
+  }
+
+  .kavis-touch-flash {
+    position: fixed;
+    z-index: 2147483646;
+    width: 20px;
+    height: 20px;
+    margin: -10px 0 0 -10px;
+    border-radius: 50%;
+    pointer-events: none;
+    background: radial-gradient(circle, rgba(255,255,255,.78) 0%, rgba(34,211,238,.56) 22%, rgba(34,211,238,.2) 47%, transparent 72%);
+    box-shadow: 0 0 22px 8px rgba(34,211,238,.22);
+    animation: kavis-touch-wave 550ms cubic-bezier(.14,.65,.25,1) both;
+  }
+
+  @keyframes kavis-touch-wave {
+    0% { opacity: .95; transform: scale(.3); }
+    55% { opacity: .8; }
+    100% { opacity: 0; transform: scale(5.6); }
+  }
+}

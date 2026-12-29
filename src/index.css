@@ -1185,3 +1185,116 @@ html.light-mode [class~="bg-slate-700/70"] {
 input:not([type=checkbox]):not([type=radio]), textarea, select { transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease; }
 input:not([type=checkbox]):not([type=radio]):focus-visible, textarea:focus-visible, select:focus-visible { box-shadow: 0 0 0 3px rgba(34,211,238,.12); }
 @media (prefers-reduced-motion: reduce) { .button-primary, .button-secondary, .button-base, .surface, .surface-muted, input, textarea, select { transition: none !important; } }
+
+/* KAVIS PREMIUM INTERACTIONS V3 — 2026-12-29 */
+/* Route transitions are already managed by Layout.tsx. No global main animation. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(button:not(:disabled), [role="button"]:not([aria-disabled="true"]), a[href]) {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    transition-property: transform, filter, background-color, border-color, box-shadow, color;
+    transition-duration: 170ms;
+    transition-timing-function: cubic-bezier(.2,.8,.2,1);
+  }
+  :where(button:not(:disabled), [role="button"]:not([aria-disabled="true"]), a[href]):active {
+    transform: scale(.965);
+    filter: brightness(1.12);
+  }
+  :where(.surface, .surface-muted):active {
+    border-color: rgba(34,211,238,.48);
+  }
+  :where(button, a[href], [role="button"]):focus-visible {
+    outline: 2px solid #22d3ee;
+    outline-offset: 3px;
+  }
+  /* Modal movement is scoped to genuine dialogs, never camera previews or route containers. */
+  [role="dialog"] > div:first-child {
+    animation: kavis-dialog-arrive 260ms cubic-bezier(.16,1,.3,1) both;
+  }
+  [role="dialog"]:has(#case-success-title) > div:first-child {
+    animation: kavis-success-arrive 390ms cubic-bezier(.16,1,.3,1) both;
+  }
+  [role="dialog"]:has(#case-success-title) .text-emerald-300 svg,
+  [role="dialog"]:has(#case-success-title) svg.text-emerald-300 {
+    animation: kavis-success-check 450ms 120ms cubic-bezier(.16,1,.3,1) both;
+  }
+  @keyframes kavis-dialog-arrive {
+    from { opacity: .65; transform: translateY(14px) scale(.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes kavis-success-arrive {
+    from { opacity: .45; transform: translateY(18px) scale(.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes kavis-success-check {
+    from { opacity: .3; transform: scale(.7) rotate(-12deg); }
+    to { opacity: 1; transform: scale(1) rotate(0); }
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :where(.button-primary, .button-secondary):not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(button, a[href], [role="button"], [role="dialog"] > div:first-child) {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+
+/* KAVIS PREMIUM MOTION V4 — scoped, Android/PWA compatible */
+@media (prefers-reduced-motion: no-preference) {
+  /* True success states only: dialogs are mounted after successful operations. */
+  [role="dialog"]:has(#stock-entry-success-title) > div:first-child,
+  [role="dialog"]:has(#case-success-title) > div:first-child {
+    animation: kavis-v4-success-card 420ms cubic-bezier(.16,1,.3,1) both;
+  }
+  [role="dialog"]:has(#stock-entry-success-title) .text-emerald-300 svg,
+  [role="dialog"]:has(#case-success-title) .text-emerald-300 svg,
+  [role="dialog"]:has(#stock-entry-success-title) svg.text-emerald-300,
+  [role="dialog"]:has(#case-success-title) svg.text-emerald-300 {
+    animation: kavis-v4-success-icon 480ms 110ms cubic-bezier(.16,1,.3,1) both;
+  }
+  [aria-label="Bildirim paneli"] {
+    transform-origin: top right;
+    animation: kavis-v4-panel-desktop 230ms cubic-bezier(.16,1,.3,1) both;
+  }
+  @media (max-width: 639px) {
+    [aria-label="Bildirim paneli"] {
+      transform-origin: bottom center;
+      animation: kavis-v4-panel-mobile 290ms cubic-bezier(.16,1,.3,1) both;
+    }
+  }
+  [aria-label="Bildirim paneli"] button:active {
+    background-color: rgba(34,211,238,.09);
+  }
+  :where(.button-primary, .button-secondary):not(:disabled):active {
+    transform: scale(.955);
+    filter: brightness(1.1);
+  }
+  @keyframes kavis-v4-success-card {
+    from { opacity: .4; transform: translateY(18px) scale(.965); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes kavis-v4-success-icon {
+    from { opacity: .25; transform: scale(.6) rotate(-8deg); }
+    to { opacity: 1; transform: scale(1) rotate(0); }
+  }
+  @keyframes kavis-v4-panel-desktop {
+    from { opacity: .4; transform: translateY(-9px) scale(.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes kavis-v4-panel-mobile {
+    from { opacity: .6; transform: translateY(24px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [aria-label="Bildirim paneli"],
+  [role="dialog"]:has(#stock-entry-success-title) > div:first-child,
+  [role="dialog"]:has(#case-success-title) > div:first-child {
+    animation: none !important;
+  }
+}

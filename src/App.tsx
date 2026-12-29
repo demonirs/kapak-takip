@@ -23,6 +23,7 @@ import { NavigationProvider } from './contexts/NavigationContext';
 
 import Layout from './components/Layout';
 import NewYearCelebration from './components/NewYearCelebration';
+import TouchFeedback from './components/TouchFeedback';
 import Login from './components/Login';
 
 const Dashboard = lazy(
@@ -283,6 +284,7 @@ export default function App() {
     <BrowserRouter>
       <NavigationProvider>
         <AuthProvider>
+          <TouchFeedback />
           <AppRoutes />
         </AuthProvider>
       </NavigationProvider>
